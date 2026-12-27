@@ -1,0 +1,40 @@
+# Local builds and packaged downloads
+/build/
+*.exe
+*.dll
+*.pdb
+*.apk
+*.aab
+*.idsig
+*.zip
+
+# Local settings, credentials and signing material
+.env
+.env.*
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.dpapi
+*.jks
+*.keystore
+*.secret
+keystore.properties
+signing.properties
+local.properties
+
+# Test output, editor state and OS files
+*.csv
+*.log
+__pycache__/
+*.py[cod]
+.vscode/
+.vs/
+.idea/
+*.user
+*.suo
+*.iml
+.DS_Store
+Thumbs.db
+Desktop.ini

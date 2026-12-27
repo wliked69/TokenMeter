@@ -1,0 +1,46 @@
+"""Quick visual regression on the signed build, without any server requests."""
+from device import *
+from ui_check import screen_contains
+
+verify()
+try:
+    start()
+    assert 'versionName=1.0.1' in shell('dumpsys','package',PKG)
+    snap('start')
+    hit('离线演示',wait=7)
+    nodes=screen_contains('128')
+    snap('demo')
+    shell('cmd','window','user-rotation','lock','1')
+    time.sleep(3)
+    snap('landscape')
+    landscape=screen_contains('接收曲线')
+    speed=find('生成速度',landscape)
+    chart=find('接收曲线',landscape)
+    assert speed is not None and chart is not None
+    assert int(re.findall(r'\d+',speed.get('bounds'))[2]) < int(re.findall(r'\d+',chart.get('bounds'))[0])
+    print('OK split metrics and output',flush=True)
+    shell('cmd','window','user-rotation','lock','0')
+    shell('cmd','uimode','night','yes')
+    time.sleep(3)
+    snap('dark_output')
+    screen_contains('128')
+    shell('cmd','uimode','night','no')
+    time.sleep(2)
+    hit('配置')
+    tap(205,868,3)
+    snap('ime')
+    if 'mInputShown=true' in shell('dumpsys','input_method'):
+        key('BACK',.8)
+    shell('wm','size','640x1360')
+    time.sleep(2.5)
+    snap('compact')
+    screen_contains("开始测速")
+    shell('wm','size','1440x1920')
+    time.sleep(2.5)
+    snap('tablet')
+    screen_contains('接口配置')
+    print('OK small-screen, tablet, rotation and dark theme',flush=True)
+finally:
+    shell('wm','size','reset')
+    shell('cmd','window','user-rotation','lock','0')
+    shell('cmd','uimode','night','no')
