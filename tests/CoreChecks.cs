@@ -101,14 +101,81 @@ namespace TokenMeter
                 Math.Abs(aggregate.Mean.Value-(127.5+41/.3)/2)<.0001,"batch mean excludes clumped rates, throughput keeps successful output");
             Csv.Save("build/burst.csv",new[]{burst,even,exact});
             var lines=File.ReadAllLines("build/burst.csv");
-            Assert(lines[0].Split(',').Length==32 && lines[1].Split(',')[15]=="" && lines[1].Split(',')[16]=="34.026" &&
+            Assert(lines[0].Split(',').Length==34 && lines[1].Split(',')[15]=="" && lines[1].Split(',')[16]=="34.026" &&
                 lines[1].Contains(",2,750,961,35154,,,\"集中返回\"") && lines[2].Contains("\"正文占比\"") && lines[3].Contains("\"用量差\""),
                 "CSV preserves positions and records rate evidence");
         }
         static bool Throws<T>(Action f) where T:Exception {
             try { f(); } catch(T) {return true;} return false;
         }
+        const string EmptyChat="data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":69,\"completion_tokens\":0}}\n\ndata: [DONE]\n\n";
+        static Config Hydrogen() {
+            var c=TestConfig();
+            c.Base="https://generativelanguage.googleapis.com/v1beta/openai";
+            c.Model="models/gemini-4-hydrogen";
+            c.Limit=5120;
+            return c;
+        }
+        static Report EmptyExample(string frame=EmptyChat) {
+            var meter=new Meter(Hydrogen(),1,1,1);
+            var decoder=new Decoder(Api.Chat,meter);
+            try {
+                decoder.Feed(frame,24900);
+                decoder.End(24900);
+            } catch(ApiException ex) {return meter.Snapshot(true,ex.Message,false,24900);}
+            throw new Exception("Expected empty response");
+        }
+        static void EffortTests() {
+            var c=Hydrogen();
+            var url=c.Address(false);
+            var body=Json.Read(Json.Create(),c.Body(url));
+            Assert(url.AbsolutePath=="/v1beta/openai/chat/completions" && c.Address(true).AbsolutePath=="/v1beta/openai/models" &&
+                body.Str("model")=="gemini-4-hydrogen" && body.Str("reasoning_effort")=="low" && body.Num("max_tokens")==5120,
+                "Google Chat normalizes models/ and defaults to low without changing the cap");
+            c.Api=Api.Gemini;
+            url=c.Address(false);
+            var cfg=Json.Read(Json.Create(),c.Body(url)).Obj("generationConfig");
+            Assert(url.PathAndQuery=="/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse" &&
+                cfg.Obj("thinkingConfig").Str("thinkingLevel")=="LOW" && cfg.Num("maxOutputTokens")==5120,
+                "native Gemini automatically uses LOW and accepts the compatibility base URL");
+            c.Model="gemini-2.5-flash";
+            cfg=Json.Read(Json.Create(),c.Body(c.Address(false))).Obj("generationConfig");
+            Assert(cfg.Obj("thinkingConfig").Num("thinkingBudget")==0 && cfg.Obj("thinkingConfig").At("thinkingLevel")==null,
+                "budget-only models never receive a thinking level");
+            c=Hydrogen();
+            c.Base="https://example.invalid/v1";
+            c.IncludeUsage=false;
+            body=Json.Read(Json.Create(),c.Body(c.Address(false)));
+            Assert(body.Str("model")==c.Model && body.Str("reasoning_effort")=="low" && !body.ContainsKey("stream_options"),
+                "relay model routing is preserved and effort is independent of the usage checkbox");
+            c.Model="unknown-local-model";
+            Assert(!c.Body(c.Address(false)).Contains("reasoning") && Config.Lowest(Api.Claude,"gpt-5")=="",
+                "no unsupported reasoning parameter for unknown models or Claude");
+            c.Api=Api.Responses;c.Model="gpt-5.4";
+            body=Json.Read(Json.Create(),c.Body(c.Address(false)));
+            Assert(body.Obj("reasoning").Str("effort")=="none" && !body.ContainsKey("reasoning_effort") &&
+                Config.Lowest(Api.Chat,"gpt-5-2025-08-07")=="minimal" && Config.Lowest(Api.Chat,"o3-mini")=="low",
+                "Responses uses nested reasoning and Chat supports dated model IDs");
+            var r=EmptyExample();
+            Assert(r.Input==69 && r.OutputText=="0" && r.Answer==null && r.Effort=="low" && r.Reason=="LENGTH" &&
+                r.Error.Contains("上限") && r.Speed==null && r.Overall==null && r.First==null && !r.Ok,
+                "explicit zero output with length reason has no speed or first token");
+            var other=EmptyExample(EmptyChat.Replace("length","stop"));
+            Assert(other.Error.Contains("Gemini 原生") && !other.Error.Contains("上限") &&
+                EmptyExample(EmptyChat.Replace("length","content_filter")).Error.Contains("拦截") &&
+                EmptyExample(EmptyChat.Replace("length","private-string")).Reason=="OTHER",
+                "distinguish filtered, empty stop and unknown finish reasons");
+            var missing=EmptyExample("data: [DONE]\n\n");
+            Assert(missing.OutputText=="—" && missing.Error.Contains("未提供"),"missing usage is distinct from zero");
+            var parts=Events(Api.Chat,"data: {\"choices\":[{\"delta\":{\"content\":[{\"type\":\"thinking\",\"text\":\"hidden\"},{\"type\":\"text\",\"text\":{\"value\":\"ok\"}}]}}]}\n\n",EndChat);
+            var native=Events(Api.Chat,"data: {\"candidates\":[{\"content\":{\"parts\":[{\"thought\":true,\"text\":\"hidden\"},{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"candidatesTokenCount\":1,\"thoughtsTokenCount\":2}}\n\n");
+            Assert(parts.Preview=="ok" && native.Preview=="ok" && native.Output==3 && native.Answer==1,
+                "Chat reads structured and native Gemini parts and excludes thinking");
+            Csv.Save("build/effort.csv",new[]{r});
+            Assert(File.ReadAllLines("build/effort.csv").Last().EndsWith("\"LENGTH\",\"low\""),"CSV includes finish and requested effort");
+        }
         static void ProtocolTests() {
+            EffortTests();
             var c=TestConfig();
             Assert(c.Address(false).AbsolutePath=="/api/v1/chat/completions" && c.Address(true).AbsolutePath=="/api/v1/models","path and model list");
             c.Base="https://example.invalid";

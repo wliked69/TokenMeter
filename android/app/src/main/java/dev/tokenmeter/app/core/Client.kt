@@ -100,8 +100,8 @@ class Client(private val client: OkHttpClient = OkHttpClient.Builder()
             if (spec.api == Api.Gemini) {
                 val methods = obj["supportedGenerationMethods"] as? JsonArray
                 if (methods != null && JsonPrimitive("generateContent") !in methods) return@mapNotNull null
-                name = name.removePrefix("models/")
             }
+            name = spec.api.modelId(spec.url, name)
             name.takeIf { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) && it != spec.key }
         }.distinct().take(5000).sorted().toList()
         if (ids.isEmpty()) throw RequestFailure("接口没有返回可用模型，可手动填写模型 ID。")

@@ -1,6 +1,6 @@
 # TokenMeter Android
 
-应用包名为 `dev.tokenmeter.app`，当前发行版 1.1.0 使用版本码 3。发布包下载见[项目首页](../README.md)，操作说明见[安卓使用说明](../安卓使用说明.md)。
+应用包名为 `dev.tokenmeter.app`，当前发行版 1.1.1 使用版本码 4。发布包下载见[项目首页](../README.md)，操作说明见[安卓使用说明](../安卓使用说明.md)。
 
 ## 构建
 
@@ -21,7 +21,8 @@
 - `core/Decoder.kt` 按 SSE 事件边界解析流，处理同批到达、空事件、推理、用量、结束和网络断流。
 - `core/Meter.kt` 使用单调时钟计时，计算每次和每轮指标。导出采用 UTF-8 BOM，字段与 Windows 版对应。
 - `core/Session.kt` 管理并发调度、最近 300 条结果和停止操作。Activity 通过 ViewModel 保留旋转前的会话。
-- `RateTest.kt` 与 Windows 的 `tests/CoreChecks.cs` 对照验证分批、推理用量、估算、集中返回和 CSV。命令行的 `testDebugUnitTest` 也会运行 `ProtocolTest.kt` 和 `NetworkTest.kt`，不依赖真实服务或密钥。
+- `RateTest.kt` 与 Windows 的 `tests/CoreChecks.cs` 对照验证分批、推理用量、估算、集中返回和 CSV。命令行的 `testDebugUnitTest` 也会运行 `ProtocolTest.kt`、`EffortTest.kt` 和 `NetworkTest.kt`，不依赖真实服务或密钥。
+- `qa/effort_check.py` 在专用模拟器上检查请求的默认推理强度、输出上限、空回复提示和手动再次测速。
 - `qa/burst_check.py` 在专用模拟器上用本机模拟接口重放长时间等待后分两批送达的情况，并检查主卡标题和历史记录。
 - `qa/` 下的脚本供本机隔离模拟器回归使用。默认目标为名为 TokenMeter14 的测试 AVD，测试时会刷新该实例的界面状态、旋转方向、显示大小和测试记录。不要改成个人手机。脚本不需要真实 API Key。
 

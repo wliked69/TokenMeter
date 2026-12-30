@@ -20,6 +20,33 @@ enum class Cap(val label: String) {
     AUTO("自动选择"), CLASSIC("max_tokens"), MODERN("max_completion_tokens")
 }
 
+private val dated = Regex("-\\d{4}-\\d{2}-\\d{2}$")
+internal fun HttpUrl.isGoogleApi() = isHttps && port == 443 && host == "generativelanguage.googleapis.com"
+internal fun Api.modelId(url: HttpUrl, id: String) =
+    if (this == Api.Gemini || (this == Api.Chat && url.isGoogleApi())) id.removePrefix("models/") else id
+
+// Keep the explicit allowlist in sync with Config.Lowest. Unknown routes get no extra parameters.
+internal fun Api.lowest(model: String): String {
+    val id = model.trim().lowercase()
+    if (this == Api.Chat || this == Api.Gemini) {
+        when (id.removePrefix("models/")) {
+            "gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash",
+            "gemini-3.1-pro-preview", "gemini-3-pro-preview" -> return "low"
+            "gemini-helium", "gemini-3.6-flash", "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite", "gemini-3-flash-preview" -> return "minimal"
+            "gemini-2.5-flash", "gemini-2.5-flash-lite" -> return "none"
+        }
+    }
+    if (this != Api.Chat && this != Api.Responses) return ""
+    return when (id.replace(dated, "")) {
+        "gpt-5", "gpt-5-mini", "gpt-5-nano" -> "minimal"
+        "gpt-5.1", "gpt-5.2", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5" -> "none"
+        "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra",
+        "o1", "o3", "o3-mini", "o4-mini" -> "low"
+        else -> ""
+    }
+}
+
 data class Form(
     val api: Api = Api.Chat,
     val address: String = api.base,
@@ -63,7 +90,7 @@ data class Form(
                 (base.query == null || (api == Api.Gemini && base.query == "alt=sse"))) {
             "地址应以 https:// 或 http:// 开头，请勿带密钥、空格或查询参数。"
         }
-        val id = model.trim().let { if (api == Api.Gemini) it.removePrefix("models/") else it }
+        val id = api.modelId(base, model.trim())
         if (!list) {
             require(id.isNotEmpty() && id.length <= 256 && id.none { it.isISOControl() }) { "请填写模型 ID，或点击「获取」选择模型。" }
             require(key.isEmpty() || key != id) { "模型 ID 与密钥相同，请检查填写位置。" }
@@ -80,6 +107,10 @@ data class Form(
         if (gem != null) {
             require(api == Api.Gemini && (list || gem.groupValues[1] == id)) { "请核对 Gemini 模型名，或将地址填到 /v1beta。" }
             path = path.take(gem.range.first)
+        }
+        if (base.isGoogleApi()) {
+            if (api == Api.Chat && (path.isEmpty() || path == "/v1beta")) path = "/v1beta/openai"
+            if (api == Api.Gemini && path == "/v1beta/openai") path = "/v1beta"
         }
         if (path.isEmpty()) path = if (api == Api.Gemini) "/v1beta" else "/v1"
         val endpoint = base.newBuilder().query(null)
@@ -109,6 +140,7 @@ class Spec(
     val limit: Int, val count: Int, val parallel: Int, val timeout: Int, val cap: Cap,
     val includeUsage: Boolean, val list: Boolean, val demo: Boolean = false
 ) {
+    val effort = if (list || demo) "" else api.lowest(model)
     val host: String = if (demo) "离线" else buildString {
         append(if (url.host.contains(':')) "[${url.host}]" else url.host)
         if (url.port != HttpUrl.defaultPort(url.scheme)) append(":${url.port}")
@@ -126,7 +158,7 @@ class Spec(
 
     fun request(): Request {
         check(!demo)
-        val builder = Request.Builder().url(url).header("User-Agent", "TokenMeter-Android/1.1.0")
+        val builder = Request.Builder().url(url).header("User-Agent", "TokenMeter-Android/1.1.1")
             .header("Accept", if (list) "application/json" else "text/event-stream, application/json")
             .header("Cache-Control", "no-store")
         if (api == Api.Claude) builder.header("anthropic-version", "2023-06-01")
@@ -146,6 +178,7 @@ class Spec(
                     put("input", prompt)
                     put("store", false)
                     put("max_output_tokens", limit)
+                    if (effort.isNotEmpty()) putJsonObject("reasoning") { put("effort", effort) }
                 }
                 Api.Gemini -> {
                     putJsonArray("contents") {
@@ -154,13 +187,20 @@ class Spec(
                             putJsonArray("parts") { addJsonObject { put("text", prompt) } }
                         }
                     }
-                    putJsonObject("generationConfig") { put("maxOutputTokens", limit) }
+                    putJsonObject("generationConfig") {
+                        put("maxOutputTokens", limit)
+                        if (effort.isNotEmpty()) putJsonObject("thinkingConfig") {
+                            if (effort == "none") put("thinkingBudget", 0)
+                            else put("thinkingLevel", effort.uppercase())
+                        }
+                    }
                 }
                 Api.Chat, Api.Claude -> {
                     putJsonArray("messages") { addJsonObject { put("role", "user"); put("content", prompt) } }
                     val modern = cap == Cap.MODERN || (cap == Cap.AUTO && (url.host == "api.openai.com" ||
                         Regex("(^|/)(gpt-[5-9]|o[1345])", RegexOption.IGNORE_CASE).containsMatchIn(model)))
                     put(if (api == Api.Chat && modern) "max_completion_tokens" else "max_tokens", limit)
+                    if (api == Api.Chat && effort.isNotEmpty()) put("reasoning_effort", effort)
                     if (api == Api.Chat && includeUsage) putJsonObject("stream_options") { put("include_usage", true) }
                 }
             }

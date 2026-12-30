@@ -49,7 +49,8 @@ class StreamDecoder(private val api: Api, private val meter: Meter) {
 
     private fun content(part: JsonObject?, ms: Double) {
         meter.accept(part.str("thinking"), ms, true)
-        meter.accept(part.str("text"), ms)
+        val text = part.str("text").ifEmpty { part.obj("text").str("value") }
+        meter.accept(text, ms, part.str("thought") == "true" || part.str("type") in setOf("thinking", "reasoning"))
         meter.accept(part.str("refusal"), ms)
     }
 
@@ -57,16 +58,23 @@ class StreamDecoder(private val api: Api, private val meter: Meter) {
         val u = o.obj("usage")
         usage(u)
         val before = meter.charCount
-        val choice = o.items("choices").firstOrNull() ?: return
+        val choice = o.items("choices").firstOrNull()
+        if (choice == null) {
+            if (o.containsKey("candidates") || o.containsKey("usageMetadata") || o.containsKey("promptFeedback"))
+                gemini(o, ms)
+            return
+        }
         val full = choice.obj("message")
         if (full != null) {
             meter.nonStream = true
             complete = true
         }
         val d = full ?: choice.obj("delta")
+        if (d.items("tool_calls").isNotEmpty() || d.obj("function_call") != null) meter.toolsSeen = true
         meter.accept(d.str("reasoning_content") + d.str("reasoning") + d.str("thinking"), ms, true)
         meter.accept(d.str("content"), ms)
         d.items("content").forEach { content(it, ms) }
+        if (d?.get("content") == null || d["content"] == JsonNull) meter.accept(d.str("text"), ms)
         meter.accept(d.str("refusal"), ms)
         meter.accept(choice.str("text"), ms)
         if (!meter.nonStream && meter.charCount > before && u != null) {
@@ -137,14 +145,22 @@ class StreamDecoder(private val api: Api, private val meter: Meter) {
 
     private fun gemini(o: JsonObject, ms: Double) {
         val before = meter.charCount
-        if (o.obj("promptFeedback").str("blockReason").isNotEmpty()) throw RequestFailure("接口拦截了请求，请检查提示词。")
         val c = o.items("candidates").firstOrNull()
-        c.obj("content").items("parts").forEach { meter.accept(it.str("text"), ms, it.str("thought") == "true") }
+        c.obj("content").items("parts").forEach {
+            if (it.obj("functionCall") != null) meter.toolsSeen = true
+            meter.accept(it.str("text"), ms, it.str("thought") == "true")
+        }
         val u = o.obj("usageMetadata")
         if (!meter.nonStream && meter.charCount > before) meter.confirmCount(u.num("candidatesTokenCount"))
         meter.input = u.num("promptTokenCount") ?: meter.input
         meter.thinking = u.num("thoughtsTokenCount") ?: meter.thinking
         u.num("candidatesTokenCount")?.let { meter.output = it + (meter.thinking ?: 0) }
+        val block = o.obj("promptFeedback").str("blockReason")
+        if (block.isNotEmpty()) {
+            meter.reason = block
+            if (meter.finishCode == "OTHER") meter.reason = "BLOCKED"
+            throw RequestFailure(meter.emptyMessage())
+        }
         if (c.str("finishReason").isNotEmpty()) {
             meter.reason = c.str("finishReason")
             complete = true
@@ -213,10 +229,7 @@ class StreamDecoder(private val api: Api, private val meter: Meter) {
         if (!closed && pending.size > 0) line(pending.readUtf8().trimEnd('\r'), at)
         if (!closed) dispatch(at)
         if (!complete) throw RequestFailure("没有收到结束标记，连接可能中断。请核对流式协议。")
-        if (!meter.hasText) {
-            val note = meter.output?.let { "接口报告输出 $it token。" }.orEmpty()
-            throw RequestFailure("未收到正文，请检查模型或提高输出上限。$note")
-        }
+        if (!meter.hasText) throw RequestFailure(meter.emptyMessage())
     }
 
     fun read(source: BufferedSource): Double {

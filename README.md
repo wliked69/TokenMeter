@@ -6,10 +6,18 @@
 
 | 平台 | 直接下载 | 含说明和截图的压缩包 | 使用指南 |
 | --- | --- | --- | --- |
-| Windows 10 / 11 · .NET Framework 4.8+ | [TokenMeter.exe](https://github.com/wliked69/TokenMeter/releases/download/v1.1.0/TokenMeter.exe) | [Windows 1.1.0](https://github.com/wliked69/TokenMeter/releases/download/v1.1.0/TokenMeter-1.1.0-Windows.zip) | [Windows 说明](使用说明.md) |
-| Android 8.0 及以上 | [TokenMeter-Android.apk](https://github.com/wliked69/TokenMeter/releases/download/v1.1.0/TokenMeter-Android.apk) | [Android 1.1.0](https://github.com/wliked69/TokenMeter/releases/download/v1.1.0/TokenMeter-1.1.0-Android.zip) | [安卓说明](安卓使用说明.md) |
+| Windows 10 / 11 · .NET Framework 4.8+ | [TokenMeter.exe](https://github.com/wliked69/TokenMeter/releases/download/v1.1.1/TokenMeter.exe) | [Windows 1.1.1](https://github.com/wliked69/TokenMeter/releases/download/v1.1.1/TokenMeter-1.1.1-Windows.zip) | [Windows 说明](使用说明.md) |
+| Android 8.0 及以上 | [TokenMeter-Android.apk](https://github.com/wliked69/TokenMeter/releases/download/v1.1.1/TokenMeter-Android.apk) | [Android 1.1.1](https://github.com/wliked69/TokenMeter/releases/download/v1.1.1/TokenMeter-1.1.1-Android.zip) | [安卓说明](安卓使用说明.md) |
 
 Windows 版双击运行。安卓版将 APK 传到手机后打开安装。首次使用可以点 **离线演示**，无需密钥，也不会请求外部 API。[查看所有版本及校验文件](https://github.com/wliked69/TokenMeter/releases)
+
+## 自动使用最低推理强度
+
+选好模型后直接点 **开始测速**。Windows 和 Android 都会按模型和接口自动请求已知的最低推理档位，无需勾选或选档。未识别的模型和不支持该参数的协议沿用服务端默认值。记录中的档位表示客户端发出的请求，服务商或中转站实际采用的设置可能不同。
+
+- 在 Google 的 Chat Completions 兼容接口中，`models/gemini-4-hydrogen` 和 `gemini-4-hydrogen` 都可以填写。程序会使用短模型名，并发送 `reasoning_effort: "low"`。Gemini 原生接口会发送 `thinkingLevel: "LOW"`。这个模型不支持关闭推理或选择 `minimal`。[Google 接口说明](https://aistudio.google.com/docs/openai#thinking)
+- 已识别的 OpenAI 模型使用各自支持的最低档。Chat Completions 使用 `reasoning_effort`，Responses 使用 `reasoning.effort`。[OpenAI 推理指南](https://developers.openai.com/api/docs/guides/reasoning)
+- 收到空回复时，查看记录里的结束原因。`LENGTH` 或 `MAX_TOKENS` 表示达到上限，`CONTENT_FILTER` 或 `SAFETY` 表示内容被拦截。如果接口未给出原因，程序会显示「未提供」。软件不会自动调高上限或为此重发请求。
 
 ## 如何比较两个接口
 
@@ -31,9 +39,9 @@ Windows 版双击运行。安卓版将 APK 传到手机后打开安装。首次�
 
 例如，客户端在第 35.154 秒收到 750 个字符，随后又收到 961 个字符。接口报告输出 1261 token，整个请求用时 37.06 秒。**端到端速度为 34.0 tok/s**。这两次接收不足以判断模型逐个生成 token 的速度。此时主卡切换到「端到端速度」，「生成速度」显示为「—」，该记录仍参与总吞吐统计。
 
-1.1.0 会把每批起点之后 10 毫秒内收到的正文合并。正文不足 4 批、首批结束至末段到达不足 100 毫秒、单批占正文权重至少三分之一、首批用量达到正文总量的三分之一或响应为非流式时，生成速度不参与均值。以上判断依据是客户端的接收时间，服务端、网关和网络缓冲都会影响结果。
+程序会把每批起点之后 10 毫秒内收到的正文合并。正文不足 4 批、首批结束至末段到达不足 100 毫秒、单批占正文权重至少三分之一、首批用量达到正文总量的三分之一或响应为非流式时，生成速度不参与均值。以上判断依据是客户端的接收时间，服务端、网关和网络缓冲都会影响结果。
 
-首批末段和最终响应都有可用的累计正文计数时，按两次用量之差计算。只有总用量时，按加权字符占比估算首批后的正文量，每个 ASCII 字符权重为 1，其他字符为 4。**≈** 表示估算。CSV 保留前 25 列，追加正文批数、首批字符、最大批字符、首批末尾时间、首批正文用量、生成速度估算标记和计算依据。
+首批末段和最终响应都有可用的累计正文计数时，按两次用量之差计算。只有总用量时，按加权字符占比估算首批后的正文量，每个 ASCII 字符权重为 1，其他字符为 4。**≈** 表示估算。1.1.1 的 CSV 保留原有 32 列，在末尾追加「结束原因」和「请求推理强度」。
 
 ## 界面预览
 

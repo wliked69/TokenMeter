@@ -165,10 +165,10 @@ class RateTest {
         val out = ByteArrayOutputStream()
         Csv.write(out,rows)
         val lines = out.toString("UTF-8").lines()
-        assertEquals(32,lines.first().split(',').size)
+        assertEquals(34,lines.first().split(',').size)
         assertEquals("", lines[1].split(',')[15])
         assertEquals("34.026", lines[1].split(',')[16])
-        assertTrue(lines[1].endsWith(",2,750,961,35154.000,,,\"集中返回\""))
+        assertTrue(lines[1].contains(",2,750,961,35154.000,,,\"集中返回\","))
         assertTrue(lines[2].contains("\"正文占比\""))
     }
 }

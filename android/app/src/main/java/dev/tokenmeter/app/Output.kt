@@ -41,6 +41,7 @@ fun OutputCard(row: Report?, preview: Boolean, change: (Boolean) -> Unit, demo: 
                 Spacer(Modifier.width(8.dp))
                 Tag(when {
                     row.meta.demo -> "模拟数据"
+                    row.error != null -> "不参与统计"
                     row.live && row.chars == 0 -> "等待中"
                     row.estimated -> "正文估算"
                     else -> "接口用量"
@@ -63,7 +64,13 @@ fun OutputCard(row: Report?, preview: Boolean, change: (Boolean) -> Unit, demo: 
                 Text(row.error, Modifier.fillMaxWidth().padding(top = 14.dp).clip(RoundedCornerShape(12.dp))
                     .background(error.copy(alpha = .09f)).padding(14.dp), fontSize = 14.sp, color = error, lineHeight = 22.sp)
             }
-            if (row.chars == 0) return@Sheet
+            if (row.chars == 0) {
+                Text("输入 ${row.input ?: "—"}  ·  输出 ${row.outputText}  ·  推理 ${row.reasoning ?: "—"}  tokens",
+                    Modifier.padding(top = 12.dp), color = dim(), fontSize = 13.sp, lineHeight = 19.sp)
+                if (meta.effort.isNotEmpty()) Text("请求推理强度  ${meta.effort}",
+                    Modifier.padding(top = 7.dp), color = dim(), fontSize = 12.sp)
+                return@Sheet
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("接收曲线", "正文预览").forEachIndexed { i, label ->
@@ -111,6 +118,7 @@ fun OutputCard(row: Report?, preview: Boolean, change: (Boolean) -> Unit, demo: 
                 "本轮序号" to "第 ${meta.batch} 轮，第 ${meta.index} 次",
                 "并发数" to meta.parallel.toString(),
                 "输出上限" to meta.limit.toString(),
+                "请求推理强度" to meta.effort.ifBlank { "未指定" },
                 "首段（含推理）" to (row.firstAny.format(0) + " ms"),
                 "首段正文" to (row.delay + " ms"),
                 "最后正文" to (row.last.format(0) + " ms"),

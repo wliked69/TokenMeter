@@ -46,8 +46,10 @@ namespace TokenMeter
             Txt("Think").Text=r==null ? "—" : Report.Fmt(r.Thinking,"0",false);
             Txt("Source").Text=r==null ? "优先使用接口用量" : failure||r.Canceled ? "不参与统计" : r.Chars==0 ? "等待正文" : r.Source;
             current.Text=r==null ? (previewMode?"正文预览":"累计正文字符数") :
-                "#"+r.Id+"   "+(r.Demo?"":r.Host+"   ·   ")+r.MarkedModel+"   ·   "+r.Chars+" 字符";
+                "#"+r.Id+"   "+(r.Demo?"":r.Host+"   ·   ")+r.MarkedModel+
+                (string.IsNullOrEmpty(r.Effort) ? "" : "   ·   推理 "+r.Effort)+"   ·   "+r.Chars+" 字符";
             current.ToolTip=r==null ? null : r.Host+"  ·  "+r.Protocol+"  ·  第 "+r.Batch+" 轮，第 "+r.Number+" 次" +
+                (string.IsNullOrEmpty(r.Effort) ? "" : "\n请求推理强度  "+r.Effort) +
                 (string.IsNullOrEmpty(r.Reason) ? "" : "\n结束原因  "+r.Reason) +
                 "\n首段内容（含推理）  "+Report.Fmt(r.FirstAny,"0",false)+" ms"+
                 "\n正文  "+Report.Fmt(r.Answer,"0",r.Estimated)+" token"+
@@ -155,12 +157,12 @@ namespace TokenMeter
         }
         public static void Save(string path,IEnumerable<Report> runs) {
             using (var output=new StreamWriter(path,false,new UTF8Encoding(true))) {
-                output.WriteLine("编号,开始时间,批次,批内序号,并发,接口,主机,模型,输出上限,状态,模拟,首段含推理_ms,首字_ms,末字_ms,总耗时_ms,生成_tok_s,端到端_tok_s,输入_token,输出_token,推理_token,正文_token,正文字符,正文估算,输出估算,非流式,正文批数,首批字符,最大批字符,首批末_ms,首批正文_token,生成速度估算,生成速度依据");
+                output.WriteLine("编号,开始时间,批次,批内序号,并发,接口,主机,模型,输出上限,状态,模拟,首段含推理_ms,首字_ms,末字_ms,总耗时_ms,生成_tok_s,端到端_tok_s,输入_token,输出_token,推理_token,正文_token,正文字符,正文估算,输出估算,非流式,正文批数,首批字符,最大批字符,首批末_ms,首批正文_token,生成速度估算,生成速度依据,结束原因,请求推理强度");
                 foreach(var r in runs.OrderBy(x=>x.Id)) {
                     object[] fields={r.Id,r.Start.ToString("yyyy-MM-dd HH:mm:ss.fff"),r.Batch,r.Number,r.Concurrency,r.Protocol,r.Host,
                         r.Model,r.Limit,r.Status,r.Demo,r.FirstAny,r.First,r.Last,r.Duration,r.Speed,r.Overall,r.Input,r.Output,r.Thinking,
                         r.Answer,r.Chars,r.Estimated,r.CountEstimated,r.NonStream,r.Batches,r.FirstChars,r.MaxChars,r.FirstEnd,
-                        r.FirstTokens,r.Speed.HasValue ? (bool?)r.SpeedEstimated : null,r.SpeedBasis};
+                        r.FirstTokens,r.Speed.HasValue ? (bool?)r.SpeedEstimated : null,r.SpeedBasis,r.Reason,r.Effort};
                     output.WriteLine(string.Join(",",fields.Select(Escape)));
                 }
             }

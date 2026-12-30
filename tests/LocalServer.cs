@@ -82,6 +82,18 @@ namespace TokenMeter
             return Client.Run(c,new Meter(c,1,1,1),token);
         }
         static void NetworkTests() {
+            using(var server=new LocalServer((stream,request)=>{
+                LocalServer.Headers(stream);
+                LocalServer.Write(stream,EmptyChat);
+            })) {
+                var google=Hydrogen();
+                google.Base=server.Url;
+                google.Model="gemini-4-hydrogen";
+                var empty=Execute(google);
+                Assert(server.Requests.Count==1 && server.Requests[0].Contains("\"reasoning_effort\":\"low\"") &&
+                    server.Requests[0].Contains("\"max_tokens\":5120") && empty.Error.Contains("LENGTH") && empty.Output==0,
+                    "one HTTP request with automatic low and no retry on an empty reply");
+            }
             var c=TestConfig();
             var pacing=new Stopwatch();
             using(var server=new LocalServer((stream,request)=>{

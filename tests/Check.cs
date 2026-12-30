@@ -62,6 +62,16 @@ namespace TokenMeter
             Render(d,1144,767,"burst");
             Render(d,954,575,"burst-compact");
             d.ResetHistory();
+            var empty=EmptyExample();
+            d.Get<TextBox>("Addr").Text=Hydrogen().Base;
+            d.Get<ComboBox>("Model").Text=Hydrogen().Model;
+            d.Get<TextBox>("Limit").Text="5120";
+            d.AddHistory(empty);
+            d.Present(empty);
+            Assert(d.Get<TextBox>("ProblemText").Text.Contains("LENGTH") && d.Get<TextBlock>("Output").Text=="0" &&
+                d.Get<TextBlock>("Speed").Text=="—","empty response UI keeps reported zero and shows the reason");
+            Render(d,1144,767,"empty");
+            d.ResetHistory();
             d.Get<TextBox>("Addr").Text=Config.Defaults[0];
             d.Get<TextBox>("Limit").Text="512";
             d.Get<ComboBox>("Model").Text="";

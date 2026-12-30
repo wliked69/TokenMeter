@@ -80,7 +80,7 @@ namespace TokenMeter
             request.CachePolicy=new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
             request.AutomaticDecompression=DecompressionMethods.GZip | DecompressionMethods.Deflate;
             request.Timeout=request.ReadWriteTimeout=(list ? Math.Min(c.Timeout,30) : c.Timeout)*1000;
-            request.UserAgent="TokenMeter/1.1.0";
+            request.UserAgent="TokenMeter/1.1.1";
             if (uri.IsLoopback) request.Proxy=null;
             if (c.Api==Api.Claude) request.Headers["anthropic-version"]="2023-06-01";
             if (!string.IsNullOrEmpty(c.Key)) {
@@ -127,14 +127,15 @@ namespace TokenMeter
             Send(c,true,null,cancel,(stream,token)=>{
                 var root=Json.Read(Json.Create(),ReadBounded(stream,4194304));
                 Decoder.CheckError(root);
+                var address=c.Address(true);
                 foreach (var m in root.Items("data").Concat(root.Items("models"))) {
                     string id=m.Str("id");
                     if (id=="") id=m.Str("name");
                     if (c.Api==Api.Gemini) {
                         var methods=m.At("supportedGenerationMethods") as object[];
                         if (methods!=null && !methods.Contains("generateContent")) continue;
-                        if (id.StartsWith("models/")) id=id.Substring(7);
                     }
+                    id=Config.ModelId(c.Api,address,id);
                     if (id.Length>0 && id.Length<=256 && !id.Any(char.IsControl) && (string.IsNullOrEmpty(c.Key) || !id.Contains(c.Key))) models.Add(id);
                     if (models.Count>=5000) break;
                 }

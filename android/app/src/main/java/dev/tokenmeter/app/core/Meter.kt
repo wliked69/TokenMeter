@@ -15,10 +15,10 @@ data class Mark(val ms: Double, val chars: Int)
 
 data class Meta(
     val id: Int, val batch: Int, val index: Int, val parallel: Int, val limit: Int,
-    val api: Api, val host: String, val model: String, val demo: Boolean
+    val api: Api, val host: String, val model: String, val demo: Boolean, val effort: String = ""
 ) {
     constructor(spec: Spec, id: Int, batch: Int, index: Int) : this(id, batch, index, spec.parallel,
-        spec.limit, spec.api, spec.host, spec.model, spec.demo)
+        spec.limit, spec.api, spec.host, spec.model, spec.demo, spec.effort)
 }
 
 enum class Phase { LIVE, SUCCESS, FAILED, CANCELED }
@@ -51,7 +51,7 @@ data class Report(
         sample.estimated -> "估算"
         else -> "完成"
     }
-    val note get() = when {
+    val note get() = (if (ok && reason in limitCodes) "已达上限，正文可能截断。" else "") + when {
         phase == Phase.CANCELED -> "本次已停止，不计入统计。"
         error != null -> error
         meta.demo -> "离线模拟数据，不代表真实 API 性能。"
@@ -75,6 +75,13 @@ data class RateSample(
 ) {
     val detail get() = "共 $batches 批，首批 $firstChars 字符"
 }
+
+private val limitCodes = setOf("LENGTH", "MAX_TOKENS", "MAX_OUTPUT_TOKENS")
+private val blockCodes = setOf("SAFETY", "RECITATION", "CONTENT_FILTER", "PROHIBITED_CONTENT",
+    "BLOCKLIST", "SPII", "IMAGE_SAFETY", "REFUSAL", "BLOCKED")
+private val toolCodes = setOf("TOOL_CALLS", "FUNCTION_CALL", "TOOL_USE", "MALFORMED_FUNCTION_CALL")
+private val finishCodes = limitCodes + blockCodes + toolCodes +
+    setOf("", "STOP", "END_TURN", "STOP_SEQUENCE", "COMPLETED", "LANGUAGE", "OTHER")
 
 /** Fixed windows start at the first text in each batch. Graph decimation never changes this data.
  * Keep these rules in sync with src/Meter.cs. */
@@ -172,7 +179,24 @@ class Meter(val meta: Meta, private val nanos: () -> Long = System::nanoTime) {
     var output: Int? = null
     var thinking: Int? = null
     var sawReasoning = false
+    var toolsSeen = false
     var reason = ""
+    val finishCode get() = reason.trim().uppercase().takeIf { it in finishCodes } ?: "OTHER"
+    fun emptyMessage(): String {
+        val code = finishCode
+        val advice = when {
+            code in limitCodes -> "已达到输出上限。推理也可能占用额度，可缩短提示词或手动调高上限。"
+            code in blockCodes -> "接口已拦截本次内容，请检查提示词和服务端限制。"
+            code in toolCodes || toolsSeen -> "接口返回了工具调用，请使用支持纯文本回复的模型。"
+            sawReasoning || (thinking ?: 0) > 0 -> "只检测到推理，没有可测速的正文。请核对输出上限和模型设置。"
+            meta.api == Api.Chat && meta.host == "generativelanguage.googleapis.com" ->
+                "兼容接口没有给出可读取的正文。可切换到 Gemini 原生接口，查看更详细的返回信息。"
+            else -> "没有检测到可测速的文本。请核对模型和接口类型。"
+        }
+        return "未收到正文 · 结束原因 ${code.ifBlank { "未提供" }}\n$advice" +
+            (output?.let { "\n接口报告输出 $it token。" } ?: "") +
+            (thinking?.let { "  推理 $it token。" } ?: "")
+    }
     val hasText get() = ascii + other > 0
 
     @Synchronized fun accept(s: String, ms: Double, isReasoning: Boolean = false) {
@@ -211,18 +235,18 @@ class Meter(val meta: Meta, private val nanos: () -> Long = System::nanoTime) {
         val elapsed = endAt ?: now()
         val chars = ascii + other
         val est = if (chars == 0) null else other + (ascii + 3) / 4
-        val totalEst = phase != Phase.SUCCESS || (output ?: 0) <= 0
+        val totalEst = phase == Phase.LIVE || output == null || (output == 0 && chars > 0)
         val total = if (totalEst) est else output
         val direct = (output ?: 0) - (thinking ?: 0)
         val answerEst = totalEst || (sawReasoning && thinking == null) || direct <= 0
-        val visible = if (answerEst) est else direct
+        val visible = if (chars == 0) null else if (answerEst) est else direct
         val valid = phase == Phase.SUCCESS || phase == Phase.LIVE
         val sample = batches.measure(valid, nonStream, visible, answerEst, thinking, last, chars, ascii + 4 * other)
         val overall = if (valid && total != null && elapsed > 0) total * 1000.0 / elapsed else null
         return Report(meta, startEpoch, phase, elapsed, firstAny, first, last, overall,
             input, total, thinking, visible, chars, answerEst, totalEst, nonStream, sawReasoning,
             text.toString() + if (chars > 6000) "\n…（仅预览前 6000 个字符）" else "",
-            trace.toList(), reason, error, sample)
+            trace.toList(), finishCode, error, sample)
     }
 }
 
@@ -260,14 +284,15 @@ object Csv {
     fun write(stream: OutputStream, rows: List<Report>) {
         val zone = ZoneId.systemDefault()
         stream.bufferedWriter(Charsets.UTF_8).use { writer ->
-            writer.write("\uFEFF编号,开始时间,批次,批内序号,并发,接口,主机,模型,输出上限,状态,模拟,首段含推理_ms,首字_ms,末字_ms,总耗时_ms,生成_tok_s,端到端_tok_s,输入_token,输出_token,推理_token,正文_token,正文字符,正文估算,输出估算,非流式,正文批数,首批字符,最大批字符,首批末_ms,首批正文_token,生成速度估算,生成速度依据\r\n")
+            writer.write("\uFEFF编号,开始时间,批次,批内序号,并发,接口,主机,模型,输出上限,状态,模拟,首段含推理_ms,首字_ms,末字_ms,总耗时_ms,生成_tok_s,端到端_tok_s,输入_token,输出_token,推理_token,正文_token,正文字符,正文估算,输出估算,非流式,正文批数,首批字符,最大批字符,首批末_ms,首批正文_token,生成速度估算,生成速度依据,结束原因,请求推理强度\r\n")
             for (r in rows.sortedBy { it.meta.id }) {
                 val m = r.meta
                 val fields = listOf(m.id, date.format(Instant.ofEpochMilli(r.started).atZone(zone)), m.batch,
                     m.index, m.parallel, m.api.name, m.host, m.model, m.limit, r.status, m.demo, r.firstAny,
                     r.first, r.last, r.elapsed, r.speed, r.overall, r.input, r.output, r.reasoning, r.answer,
                     r.chars, r.estimated, r.countEstimated, r.nonStream, r.sample.batches, r.sample.firstChars,
-                    r.sample.maxChars, r.sample.firstEnd, r.sample.firstTokens, r.speed?.let { r.sample.estimated }, r.sample.basis)
+                    r.sample.maxChars, r.sample.firstEnd, r.sample.firstTokens, r.speed?.let { r.sample.estimated }, r.sample.basis,
+                    r.reason, m.effort)
                 writer.write(fields.joinToString(",", transform = ::encode))
                 writer.write("\r\n")
             }

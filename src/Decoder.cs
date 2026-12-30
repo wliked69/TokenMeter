@@ -41,14 +41,18 @@ namespace TokenMeter
                 u.Obj("output_tokens_details").Num("reasoning_tokens") ?? u.Num("reasoning_tokens") ?? meter.Thinking;
         }
         void ChatContent(Map delta, double time) {
+            if (delta.At("tool_calls")!=null || delta.At("function_call")!=null) meter.ToolsSeen=true;
             meter.Accept(delta.Str("reasoning_content") + delta.Str("reasoning") + delta.Str("thinking"), time, true);
             meter.Accept(delta.Str("content"), time, false);
-            foreach (var part in delta.Items("content")) meter.Accept(part.Str("text"), time, false);
+            foreach (var part in delta.Items("content")) Content(part,time);
+            if (delta.At("content")==null) meter.Accept(delta.Str("text"),time,false);
             meter.Accept(delta.Str("refusal"), time, false);
         }
         void Content(Map d, double time) {
             meter.Accept(d.Str("thinking"),time,true);
-            meter.Accept(d.Str("text"),time,false);
+            string text=d.Str("text");
+            if (text=="") text=d.Obj("text").Str("value");
+            meter.Accept(text,time,true.Equals(d.At("thought")) || d.Str("type")=="thinking" || d.Str("type")=="reasoning");
             meter.Accept(d.Str("refusal"),time,false);
         }
         void Chat(Map m, double time) {
@@ -56,7 +60,10 @@ namespace TokenMeter
             Usage(usage);
             int before=meter.CharCount;
             var c = m.Items("choices").FirstOrDefault();
-            if (c==null) return; // a usage-only or metadata frame
+            if (c==null) {
+                if (m.At("candidates")!=null || m.At("usageMetadata")!=null || m.At("promptFeedback")!=null) Gemini(m,time);
+                return;
+            }
             if (c.Obj("message")!=null) {
                 meter.NonStream=true;
                 ChatContent(c.Obj("message"),time);
@@ -119,16 +126,22 @@ namespace TokenMeter
         void Gemini(Map m, double time) {
             int before=meter.CharCount;
             var c = m.Items("candidates").FirstOrDefault();
-            if (m.Obj("promptFeedback").Str("blockReason").Length>0)
-                throw new ApiException("请求被接口拦截，请检查提示词。");
-            foreach (var p in c.Obj("content").Items("parts"))
+            foreach (var p in c.Obj("content").Items("parts")) {
+                if (p.At("functionCall")!=null) meter.ToolsSeen=true;
                 meter.Accept(p.Str("text"), time, true.Equals(p.At("thought")));
+            }
             var u=m.Obj("usageMetadata");
             if (!meter.NonStream && meter.CharCount>before) meter.ConfirmCount(u.Num("candidatesTokenCount"));
             meter.Input=u.Num("promptTokenCount") ?? meter.Input;
             meter.Thinking=u.Num("thoughtsTokenCount") ?? meter.Thinking;
             if (u.Num("candidatesTokenCount").HasValue)
                 meter.Output=u.Num("candidatesTokenCount") + (meter.Thinking??0);
+            string block=m.Obj("promptFeedback").Str("blockReason");
+            if (block.Length>0) {
+                meter.Reason=block;
+                if (meter.FinishCode=="OTHER") meter.Reason="BLOCKED";
+                throw new ApiException(meter.EmptyMessage());
+            }
             if (c.Str("finishReason").Length>0) {meter.Reason=c.Str("finishReason"); finished=true;}
         }
 
@@ -184,9 +197,7 @@ namespace TokenMeter
             if (!stop && line.Length!=0) ProcessLine(line.ToString().TrimEnd('\r'),time);
             if (!stop) Flush(time);
             if (!finished) throw new ApiException("未收到结束标记。请检查流式协议，或确认连接是否中断。");
-            if (!meter.HasText)
-                throw new ApiException("未收到正文，请检查模型或提高输出上限。" +
-                    (meter.Output.HasValue ? " 接口报告输出 " + meter.Output + " token。" : ""));
+            if (!meter.HasText) throw new ApiException(meter.EmptyMessage());
         }
         public void Read(Stream stream, System.Threading.CancellationToken token) {
             var utf8 = new UTF8Encoding(false,true).GetDecoder();

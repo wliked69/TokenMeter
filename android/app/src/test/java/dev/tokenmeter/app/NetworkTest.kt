@@ -27,6 +27,18 @@ class NetworkTest {
         }
     }
 
+    @Test fun lowEffortOnceEvenOnEmptyReply() = withServer { server ->
+        server.enqueue(response("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":69,\"completion_tokens\":0}}\n\ndata: [DONE]\n\n"))
+        val r = runOne(local(server).copy(model = "gemini-4-hydrogen", limit = "5120"))
+        assertEquals(1, server.requestCount)
+        val body = parseObj(server.takeRequest().body.readUtf8())
+        assertEquals("low", body.str("reasoning_effort"))
+        assertEquals(5120, body.num("max_tokens"))
+        assertEquals("0", r.outputText)
+        assertTrue(r.error!!.contains("LENGTH"))
+        assertFalse(r.ok)
+    }
+
     @Test fun timingAndBody() = withServer { server ->
         val bytes = Buffer().writeUtf8(text).size
         server.enqueue(response(text.repeat(10)+tail).throttleBody(bytes, 46, TimeUnit.MILLISECONDS)

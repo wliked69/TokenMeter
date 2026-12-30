@@ -18,7 +18,7 @@ namespace TokenMeter
     {
         public int Id, Batch, Number, Concurrency, Limit, Chars;
         public DateTime Start;
-        public string Model, Host, Protocol, Preview, Error, Reason, Note;
+        public string Model, Host, Protocol, Preview, Error, Reason, Note, Effort;
         public bool Demo, Finished, Canceled, Estimated, CountEstimated, NonStream, SpeedEstimated;
         public int Batches, FirstChars, MaxChars;
         public double? FirstEnd;
@@ -122,12 +122,51 @@ namespace TokenMeter
         public int CharCount {get {return chars;}}
         public void ConfirmCount(int? tokens, bool mayIncludeThinking=false) {batches.Confirm(tokens,mayIncludeThinking);}
         double? first, any, last;
-        public bool NonStream, ReasoningSeen;
+        public bool NonStream, ReasoningSeen, ToolsSeen;
         public int? Input, Output, Thinking;
         public string Reason = "";
         public Meter(Config c, int id, int batch, int number) {
-            meta = new Report {Id=id, Batch=batch, Number=number, Model=c.Model, Protocol=c.Api.ToString(),
-                Host=c.Demo ? "离线" : c.Address(false).Authority, Demo=c.Demo, Concurrency=c.Parallel, Limit=c.Limit};
+            Uri url=c.Demo ? null : c.Address(false);
+            meta = new Report {Id=id, Batch=batch, Number=number, Model=c.Demo ? c.Model : Config.ModelId(c.Api,url,c.Model),
+                Protocol=c.Api.ToString(), Effort=c.Effort, Host=c.Demo ? "离线" : url.Authority,
+                Demo=c.Demo, Concurrency=c.Parallel, Limit=c.Limit};
+        }
+        // A server may return arbitrary text here. Only expose recognized codes in UI and CSV.
+        public string FinishCode {
+            get {
+                string code=(Reason??"").Trim().ToUpperInvariant();
+                switch(code) {
+                    case "": case "STOP": case "END_TURN": case "STOP_SEQUENCE": case "COMPLETED":
+                    case "LENGTH": case "MAX_TOKENS": case "MAX_OUTPUT_TOKENS":
+                    case "SAFETY": case "RECITATION": case "CONTENT_FILTER": case "PROHIBITED_CONTENT":
+                    case "BLOCKLIST": case "SPII": case "IMAGE_SAFETY": case "REFUSAL":
+                    case "TOOL_CALLS": case "FUNCTION_CALL": case "TOOL_USE": case "MALFORMED_FUNCTION_CALL":
+                    case "LANGUAGE": case "BLOCKED": case "OTHER": return code;
+                    default: return "OTHER";
+                }
+            }
+        }
+        public string EmptyMessage() {
+            string code=FinishCode, advice;
+            switch(code) {
+                case "LENGTH": case "MAX_TOKENS": case "MAX_OUTPUT_TOKENS":
+                    advice="已达到输出上限。推理也可能占用额度，可缩短提示词或手动调高上限。";break;
+                case "SAFETY": case "RECITATION": case "CONTENT_FILTER": case "PROHIBITED_CONTENT":
+                case "BLOCKLIST": case "SPII": case "IMAGE_SAFETY": case "REFUSAL": case "BLOCKED":
+                    advice="接口已拦截本次内容，请检查提示词和服务端限制。";break;
+                case "TOOL_CALLS": case "FUNCTION_CALL": case "TOOL_USE": case "MALFORMED_FUNCTION_CALL":
+                    advice="接口返回了工具调用，请使用支持纯文本回复的模型。";break;
+                default:
+                    if (ToolsSeen) advice="接口返回了工具调用，没有可测速的文本。";
+                    else if (ReasoningSeen || Thinking>0) advice="只检测到推理，没有可测速的正文。请核对输出上限和模型设置。";
+                    else if (meta.Protocol=="Chat" && meta.Host=="generativelanguage.googleapis.com")
+                        advice="兼容接口没有给出可读取的正文。可切换到 Gemini 原生接口，查看更详细的返回信息。";
+                    else advice="没有检测到可测速的文本。请核对模型和接口类型。";
+                    break;
+            }
+            return "未收到正文 · 结束原因 "+(code=="" ? "未提供" : code)+"\n"+advice+
+                (Output.HasValue ? "\n接口报告输出 "+Output+" token。" : "")+
+                (Thinking.HasValue ? "  推理 "+Thinking+" token。" : "");
         }
         public void Start() {
             lock(Gate) { meta.Start = DateTime.Now; clock.Restart(); }
@@ -169,14 +208,15 @@ namespace TokenMeter
                 var r = new Report {
                     Id=meta.Id, Batch=meta.Batch, Number=meta.Number, Start=meta.Start, Model=meta.Model, Protocol=meta.Protocol, Host=meta.Host,
                     Concurrency=meta.Concurrency, Limit=meta.Limit, Demo=meta.Demo, Finished=done, Canceled=canceled, Error=error,
-                    Duration=end ?? Time, First=first, FirstAny=any, Last=last, Chars=chars, Input=Input, Thinking=Thinking, Reason=Reason,
+                    Duration=end ?? Time, First=first, FirstAny=any, Last=last, Chars=chars, Input=Input, Thinking=Thinking,
+                    Reason=FinishCode, Effort=meta.Effort,
                     NonStream=NonStream, Preview=preview.ToString() + (chars>6000 ? "\n…（预览已截断）" : ""), Points=trace.ToArray()
                 };
                 int? estimate = chars == 0 ? null : (int?)Math.Max(1, other + (ascii+3)/4);
-                r.CountEstimated = !(done && Output > 0);
+                r.CountEstimated = !(done && (Output > 0 || (Output==0 && chars==0)));
                 r.Output = r.CountEstimated ? estimate : Output;
                 r.Estimated = r.CountEstimated || (ReasoningSeen && !Thinking.HasValue) || Output <= Thinking;
-                r.Answer = r.Estimated ? estimate : Output - (Thinking ?? 0);
+                r.Answer = chars==0 ? (int?)null : r.Estimated ? estimate : Output - (Thinking ?? 0);
                 bool valid = !canceled && string.IsNullOrEmpty(error);
                 if (valid && r.Duration > 0) r.Overall = r.Output * 1000.0 / r.Duration;
                 batches.Measure(r,ascii+4*other);
@@ -188,6 +228,8 @@ namespace TokenMeter
                 else if (!r.Speed.HasValue) r.Note=(r.SpeedBasis=="集中返回" ? "正文集中返回" :
                     r.SpeedBasis=="时间短" ? "接收间隔过短" : "正文样本不足")+"（"+detail+"），仅显示端到端速度。";
                 else r.Note=detail+"。"+(r.SpeedEstimated ? "生成速度按首批后的正文占比估算。" : "生成速度已扣除首批的 "+r.FirstTokens+" 个 token。");
+                if (r.Ok && (r.Reason=="MAX_TOKENS" || r.Reason=="MAX_OUTPUT_TOKENS" || r.Reason=="LENGTH"))
+                    r.Note="已达上限，正文可能截断。"+r.Note;
                 return r;
             }
         }
