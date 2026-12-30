@@ -54,7 +54,9 @@ class StreamDecoder(private val api: Api, private val meter: Meter) {
     }
 
     private fun chat(o: JsonObject, ms: Double) {
-        usage(o.obj("usage"))
+        val u = o.obj("usage")
+        usage(u)
+        val before = meter.charCount
         val choice = o.items("choices").firstOrNull() ?: return
         val full = choice.obj("message")
         if (full != null) {
@@ -67,6 +69,12 @@ class StreamDecoder(private val api: Api, private val meter: Meter) {
         d.items("content").forEach { content(it, ms) }
         meter.accept(d.str("refusal"), ms)
         meter.accept(choice.str("text"), ms)
+        if (!meter.nonStream && meter.charCount > before && u != null) {
+            val total = u.num("output_tokens") ?: u.num("completion_tokens")
+            val thinking = u.obj("completion_tokens_details").num("reasoning_tokens")
+                ?: u.obj("output_tokens_details").num("reasoning_tokens") ?: u.num("reasoning_tokens")
+            if (thinking != null || !meter.sawReasoning) meter.confirmCount(total?.minus(thinking ?: 0), thinking == null)
+        }
         val end = choice.str("finish_reason")
         if (end.isNotEmpty()) {
             meter.reason = end
@@ -128,10 +136,12 @@ class StreamDecoder(private val api: Api, private val meter: Meter) {
     }
 
     private fun gemini(o: JsonObject, ms: Double) {
+        val before = meter.charCount
         if (o.obj("promptFeedback").str("blockReason").isNotEmpty()) throw RequestFailure("接口拦截了请求，请检查提示词。")
         val c = o.items("candidates").firstOrNull()
         c.obj("content").items("parts").forEach { meter.accept(it.str("text"), ms, it.str("thought") == "true") }
         val u = o.obj("usageMetadata")
+        if (!meter.nonStream && meter.charCount > before) meter.confirmCount(u.num("candidatesTokenCount"))
         meter.input = u.num("promptTokenCount") ?: meter.input
         meter.thinking = u.num("thoughtsTokenCount") ?: meter.thinking
         u.num("candidatesTokenCount")?.let { meter.output = it + (meter.thinking ?: 0) }

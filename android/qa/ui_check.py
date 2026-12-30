@@ -10,14 +10,22 @@ def screen_contains(text, name=None):
     print('OK',text,flush=True)
     return nodes
 
+def demo_usage(name=None):
+    nodes=screen_contains("记录 1")
+    if find('128',nodes) is None:
+        # Three-button navigation can put the count just below the visible area.
+        swipe(430,1190,430,962,420)
+    nodes=screen_contains('128',name)
+    assert find("32",nodes) is not None
+    return nodes
+
 def demo_and_tabs():
     nodes=screen_contains("离线演示")
     hit('离线演示',nodes,.98)
     snap('live',0)
     time.sleep(5.5)
     snap('demo')
-    nodes=screen_contains('128','demo')
-    assert any(n.get("text")=="32" for n in nodes)
+    nodes=demo_usage('demo')
     hit('正文预览',nodes)
     snap('preview')
     nodes=screen_contains('【离线演示】')
@@ -65,12 +73,12 @@ def layout():
     shell('cmd','uimode','night','no')
     time.sleep(2.6)
     snap('rotate_back')
-    screen_contains('128')
+    demo_usage()
 
 if __name__ == '__main__':
     verify()
     start('install' in sys.argv)
-    assert 'versionName=1.0.1' in shell('dumpsys','package',PKG)
+    assert 'versionName='+VERSION in shell('dumpsys','package',PKG)
     snap('start')
     try:
         demo_and_tabs()

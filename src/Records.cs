@@ -30,10 +30,17 @@ namespace TokenMeter
             plot.Value=r; plot.InvalidateVisual();
             var current=Txt("Current");
             bool failure=r!=null && !string.IsNullOrEmpty(r.Error);
-            Txt("Speed").Text=r==null ? "—" : r.Rate;
+            bool overall=r!=null && r.ShowOverall;
+            const string endHint="总输出 token ÷ 请求总耗时，包含首字等待。";
+            string rateHint=overall ? r.Note : "按首批之后的正文量和接收间隔计算。≈ 表示估算。";
+            Txt("PrimaryLabel").Text=overall ? "端到端速度" : "生成速度";
+            Txt("SecondaryLabel").Text=overall ? "生成速度" : "端到端速度";
+            Get<Border>("PrimaryCard").ToolTip=overall ? endHint : rateHint;
+            Get<Border>("SecondaryCard").ToolTip=overall ? rateHint : endHint;
+            Txt("Speed").Text=r==null ? "—" : overall ? r.FullRate : r.Rate;
             Txt("TTFT").Text=r==null ? "—" : r.Delay;
             Txt("Time").Text=r==null ? "—" : r.Elapsed;
-            Txt("Full").Text=r==null ? "—" : r.FullRate;
+            Txt("Full").Text=r==null ? "—" : overall ? r.Rate : r.FullRate;
             Txt("Input").Text=r==null ? "—" : Report.Fmt(r.Input,"0",false);
             Txt("Output").Text=r==null ? "—" : r.OutputText;
             Txt("Think").Text=r==null ? "—" : Report.Fmt(r.Thinking,"0",false);
@@ -43,7 +50,9 @@ namespace TokenMeter
             current.ToolTip=r==null ? null : r.Host+"  ·  "+r.Protocol+"  ·  第 "+r.Batch+" 轮，第 "+r.Number+" 次" +
                 (string.IsNullOrEmpty(r.Reason) ? "" : "\n结束原因  "+r.Reason) +
                 "\n首段内容（含推理）  "+Report.Fmt(r.FirstAny,"0",false)+" ms"+
-                "\n正文  "+Report.Fmt(r.Answer,"0",r.Estimated)+" token";
+                "\n正文  "+Report.Fmt(r.Answer,"0",r.Estimated)+" token"+
+                (r.Batches==0 ? "" : "\n正文 "+r.Batches+" 批，首批 "+r.FirstChars+" 字符，最大批 "+r.MaxChars+" 字符"+
+                "\n首批结束 "+Report.Fmt(r.FirstEnd,"0",false)+" ms，末段正文 "+Report.Fmt(r.Last,"0",false)+" ms");
             Btn("Follow").Visibility=Show(!follow && active.Count>0);
             var preview=Get<TextBox>("Preview");
             bool showText=previewMode && r!=null && r.Chars!=0;
@@ -61,6 +70,8 @@ namespace TokenMeter
             string note=r==null || empty || failure ? "" : r.Note;
             if (r!=null && r.Demo) note="离线模拟数据，仅用于体验。";
             Txt("Hint").Text=note; Txt("Hint").Visibility=Show(!string.IsNullOrEmpty(note));
+            Txt("Hint").ToolTip=note;
+            Txt("Hint").Foreground=ColorBrush(overall ? "#98601B" : "#607681");
         }
 
         void Table(Grid row,Report r) {
@@ -144,11 +155,12 @@ namespace TokenMeter
         }
         public static void Save(string path,IEnumerable<Report> runs) {
             using (var output=new StreamWriter(path,false,new UTF8Encoding(true))) {
-                output.WriteLine("编号,开始时间,批次,批内序号,并发,接口,主机,模型,输出上限,状态,模拟,首段含推理_ms,首字_ms,末字_ms,总耗时_ms,生成_tok_s,端到端_tok_s,输入_token,输出_token,推理_token,正文_token,正文字符,正文估算,输出估算,非流式");
+                output.WriteLine("编号,开始时间,批次,批内序号,并发,接口,主机,模型,输出上限,状态,模拟,首段含推理_ms,首字_ms,末字_ms,总耗时_ms,生成_tok_s,端到端_tok_s,输入_token,输出_token,推理_token,正文_token,正文字符,正文估算,输出估算,非流式,正文批数,首批字符,最大批字符,首批末_ms,首批正文_token,生成速度估算,生成速度依据");
                 foreach(var r in runs.OrderBy(x=>x.Id)) {
                     object[] fields={r.Id,r.Start.ToString("yyyy-MM-dd HH:mm:ss.fff"),r.Batch,r.Number,r.Concurrency,r.Protocol,r.Host,
                         r.Model,r.Limit,r.Status,r.Demo,r.FirstAny,r.First,r.Last,r.Duration,r.Speed,r.Overall,r.Input,r.Output,r.Thinking,
-                        r.Answer,r.Chars,r.Estimated,r.CountEstimated,r.NonStream};
+                        r.Answer,r.Chars,r.Estimated,r.CountEstimated,r.NonStream,r.Batches,r.FirstChars,r.MaxChars,r.FirstEnd,
+                        r.FirstTokens,r.Speed.HasValue ? (bool?)r.SpeedEstimated : null,r.SpeedBasis};
                     output.WriteLine(string.Join(",",fields.Select(Escape)));
                 }
             }

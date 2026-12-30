@@ -1,14 +1,18 @@
 """Quick visual regression on the signed build, without any server requests."""
 from device import *
-from ui_check import screen_contains
+from ui_check import screen_contains, demo_usage
 
 verify()
 try:
     start()
-    assert 'versionName=1.0.1' in shell('dumpsys','package',PKG)
+    assert 'versionName='+VERSION in shell('dumpsys','package',PKG)
     snap('start')
     hit('离线演示',wait=7)
-    nodes=screen_contains('128')
+    demo_usage()
+    shell('wm','size','720x1720')
+    time.sleep(2)
+    swipe(455,862,455,1260,420)
+    screen_contains('128')
     snap('demo')
     shell('cmd','window','user-rotation','lock','1')
     time.sleep(3)
@@ -23,8 +27,9 @@ try:
     shell('cmd','uimode','night','yes')
     time.sleep(3)
     snap('dark_output')
-    screen_contains('128')
+    demo_usage()
     shell('cmd','uimode','night','no')
+    shell('wm','size','reset')
     time.sleep(2)
     hit('配置')
     tap(205,868,3)

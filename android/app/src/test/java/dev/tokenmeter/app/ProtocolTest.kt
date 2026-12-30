@@ -64,7 +64,8 @@ class ProtocolTest {
         assertEquals(300.0, r.first)
         assertEquals(400.0, r.last)
         assertEquals(500.0, r.elapsed, .0001)
-        assertEquals(500.0, r.speed)
+        assertNull(r.speed)
+        assertTrue(r.showOverall)
         assertEquals(102.0, r.overall)
         assertEquals(7,r.input)
         assertEquals(51,r.output)
@@ -81,7 +82,7 @@ class ProtocolTest {
         assertEquals(200.0, r.first)
         assertEquals(11,r.answer)
         assertEquals(40,r.output)
-        assertEquals(100.0,r.speed)
+        assertNull(r.speed)
         assertFalse(r.estimated)
         val unknown = events(Api.Chat,"data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"think\"}}]}\n\n",a,b,end)
         assertTrue(unknown.estimated)
@@ -92,7 +93,7 @@ class ProtocolTest {
     @Test fun estimatesAndInsufficientEvidence() {
         val r = events(Api.Chat,a,b,"data: [DONE]\n\n")
         assertTrue(r.estimated && r.countEstimated)
-        assertEquals(40.0,r.speed)
+        assertNull(r.speed)
         assertEquals(5,r.output)
         val merged = events(Api.Chat,a+b,end)
         assertNull(merged.speed)
@@ -110,7 +111,8 @@ class ProtocolTest {
             "data: {\"type\":\"response.output_text.delta\",\"delta\":\" world\"}\n\n",
             "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":12,\"output_tokens_details\":{\"reasoning_tokens\":10}},\"output\":[{\"type\":\"message\",\"content\":[{\"text\":\"hello world\"}]}]}}\n\n")
         assertEquals("hello world",r.preview)
-        assertEquals(10.0,r.speed)
+        assertEquals(2,r.answer)
+        assertNull(r.speed)
         assertEquals(5,r.input)
         assertEquals(200.0,r.first)
     }
@@ -122,7 +124,7 @@ class ProtocolTest {
             "event: message_delta\ndata: {\"usage\":{\"output_tokens\":8}}\n\nevent: message_stop\ndata: {}\n\n")
         assertEquals(15,r.input)
         assertEquals(8,r.output)
-        assertEquals(70.0,r.speed)
+        assertNull(r.speed)
         assertEquals(200.0,r.first)
     }
 
@@ -132,7 +134,7 @@ class ProtocolTest {
         assertEquals(4,r.input)
         assertEquals(13,r.output)
         assertEquals(6,r.answer)
-        assertEquals(50.0,r.speed)
+        assertNull(r.speed)
     }
 
     @Test fun emptyAndBrokenStreams() {
@@ -149,18 +151,22 @@ class ProtocolTest {
         assertEquals(7000, r.output)
         assertTrue(r.preview.contains("仅预览"))
         assertTrue(r.points.size <= 1024)
+        assertEquals(350,r.sample.batches)
+        assertEquals(20,r.sample.firstChars)
+        assertEquals(2000.0,r.speed!!,.001)
         assertEquals(0.0, r.points.first().ms, .01)
         assertEquals(7000, r.points.last().chars)
     }
 
     @Test fun aggregateAndSafeExport() {
-        val r = events(Api.Chat,a,b,end)
+        val r = events(Api.Chat,a,a,a,a,end)
         val invalid = r.copy(meta = r.meta.copy(model = " =SUM(A1,B1)"), error = "bad example-key", phase = Phase.FAILED)
         val merged = events(Api.Chat,a+b,end)
         val s = Summary.from(3,3,listOf(r,invalid,merged),2000.0)
         assertEquals(2,s.success)
         assertEquals(1,s.valid)
-        assertEquals(500.0,s.mean)
+        assertEquals(127.5,s.mean)
+        assertTrue(s.estimated)
         assertEquals(100.0,s.p95)
         assertEquals(51.0,s.throughput)
         val out = ByteArrayOutputStream()

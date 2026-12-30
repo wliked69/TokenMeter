@@ -295,7 +295,7 @@
             <ColumnDefinition Width="1.06*"/><ColumnDefinition Width="12"/><ColumnDefinition/>
             <ColumnDefinition Width="12"/><ColumnDefinition Width="1.03*"/><ColumnDefinition Width="12"/><ColumnDefinition Width=".91*"/>
           </Grid.ColumnDefinitions>
-          <Border CornerRadius="15" ToolTip="正文输出的 token 速度，扣除首字等待时间。≈ 表示估算。">
+          <Border Name="PrimaryCard" CornerRadius="15">
             <Border.Background>
               <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#096A65" Offset="0"/><GradientStop Color="#00897B" Offset="1"/>
@@ -309,7 +309,7 @@
                 <Border Background="#32E7FFFF" CornerRadius="7" Width="26" Height="26" Margin="0,0,8,0">
                   <Path Data="M8,0 L1,9 6.8,9 5.5,15 13,6 7,6 Z" Stroke="White" StrokeThickness="1.4" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <TextBlock Style="{StaticResource MetricName}" Text="生成速度" Foreground="White"/>
+                <TextBlock Style="{StaticResource MetricName}" Name="PrimaryLabel" Text="生成速度" Foreground="White"/>
               </StackPanel>
               <Viewbox Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Bottom" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal">
@@ -332,13 +332,13 @@
               </Viewbox>
             </Grid>
           </Border>
-          <Border Grid.Column="4" Style="{StaticResource Panel}" Padding="15,14,14,12" ToolTip="接口报告的总输出 token ÷ 总耗时，包含首字等待。">
+          <Border Name="SecondaryCard" Grid.Column="4" Style="{StaticResource Panel}" Padding="15,14,14,12">
             <Grid>
               <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
                 <Border Background="#F0EBFF" CornerRadius="7" Width="26" Height="26" Margin="0,0,8,0">
                   <Path Data="M0,4 L14,4 10,0 M14,11 L0,11 4,15" Stroke="#8161CC" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeThickness="1.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
-                <TextBlock Style="{StaticResource MetricName}" Text="端到端速度"/>
+                <TextBlock Style="{StaticResource MetricName}" Name="SecondaryLabel" Text="端到端速度"/>
               </StackPanel>
               <Viewbox Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Bottom" HorizontalAlignment="Left">
                 <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Metric}" Name="Full"/><TextBlock Style="{StaticResource Unit}" Text="tok/s"/></StackPanel>

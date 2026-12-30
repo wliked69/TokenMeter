@@ -29,19 +29,33 @@ class NetworkTest {
 
     @Test fun timingAndBody() = withServer { server ->
         val bytes = Buffer().writeUtf8(text).size
-        server.enqueue(response(text+tail).throttleBody(bytes, 500, TimeUnit.MILLISECONDS)
+        server.enqueue(response(text.repeat(10)+tail).throttleBody(bytes, 46, TimeUnit.MILLISECONDS)
             .setBodyDelay(130, TimeUnit.MILLISECONDS))
         val r = runOne(local(server))
         assertTrue(r.error ?: "request", r.ok)
         assertTrue(r.first!! >= 110.0)
         assertTrue(r.speed!! in 72.0..115.0)
-        assertEquals("甲乙丙丁",r.preview)
+        assertTrue(r.sample.estimated)
+        assertEquals("甲乙".repeat(10)+"丙丁",r.preview)
         assertEquals(51,r.output)
         val req = server.takeRequest()
         assertEquals("/v1/chat/completions",req.path)
         assertEquals("Bearer fake-local-token",req.getHeader("Authorization"))
         val json = req.body.readUtf8()
         assertTrue(json.contains("\"include_usage\":true") && json.contains(DEFAULT_PROMPT))
+    }
+
+    @Test fun clumpedHttpKeepsOnlyOverall() = withServer { server ->
+        val first = "data: {\"choices\":[{\"delta\":{\"content\":\""+"甲".repeat(750)+"\"}}]}\n\n"
+        val rest = "data: {\"choices\":[{\"delta\":{\"content\":\""+"乙".repeat(961)+"\"}}]}\n\n"
+        val usage = "data: {\"choices\":[],\"usage\":{\"completion_tokens\":1261}}\n\ndata: [DONE]\n\n"
+        server.enqueue(response(first+rest+usage).throttleBody(Buffer().writeUtf8(first).size, 135, TimeUnit.MILLISECONDS))
+        val r = runOne(local(server))
+        assertTrue(r.ok && r.showOverall && r.sample.batches <= 2)
+        assertEquals(1711,r.chars)
+        assertEquals(1261,r.output)
+        assertNull(r.speed)
+        assertNotNull(r.overall)
     }
 
     @Test fun nativeProtocols() = withServer { server ->

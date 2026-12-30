@@ -52,7 +52,9 @@ namespace TokenMeter
             meter.Accept(d.Str("refusal"),time,false);
         }
         void Chat(Map m, double time) {
-            Usage(m.Obj("usage"));
+            var usage=m.Obj("usage");
+            Usage(usage);
+            int before=meter.CharCount;
             var c = m.Items("choices").FirstOrDefault();
             if (c==null) return; // a usage-only or metadata frame
             if (c.Obj("message")!=null) {
@@ -62,6 +64,12 @@ namespace TokenMeter
             } else {
                 ChatContent(c.Obj("delta"),time);
                 meter.Accept(c.Str("text"),time,false);
+            }
+            if (!meter.NonStream && meter.CharCount>before && usage!=null) {
+                int? total=usage.Num("output_tokens") ?? usage.Num("completion_tokens");
+                int? thinking=usage.Obj("completion_tokens_details").Num("reasoning_tokens") ??
+                    usage.Obj("output_tokens_details").Num("reasoning_tokens") ?? usage.Num("reasoning_tokens");
+                if (thinking.HasValue || !meter.ReasoningSeen) meter.ConfirmCount(total-(thinking??0),!thinking.HasValue);
             }
             if (c.Str("finish_reason").Length!=0) {meter.Reason=c.Str("finish_reason"); finished=true;}
         }
@@ -109,12 +117,14 @@ namespace TokenMeter
             if (type=="message_stop") finished=stop=true;
         }
         void Gemini(Map m, double time) {
+            int before=meter.CharCount;
             var c = m.Items("candidates").FirstOrDefault();
             if (m.Obj("promptFeedback").Str("blockReason").Length>0)
                 throw new ApiException("请求被接口拦截，请检查提示词。");
             foreach (var p in c.Obj("content").Items("parts"))
                 meter.Accept(p.Str("text"), time, true.Equals(p.At("thought")));
             var u=m.Obj("usageMetadata");
+            if (!meter.NonStream && meter.CharCount>before) meter.ConfirmCount(u.Num("candidatesTokenCount"));
             meter.Input=u.Num("promptTokenCount") ?? meter.Input;
             meter.Thinking=u.Num("thoughtsTokenCount") ?? meter.Thinking;
             if (u.Num("candidatesTokenCount").HasValue)

@@ -19,7 +19,11 @@ namespace TokenMeter
         public int Id, Batch, Number, Concurrency, Limit, Chars;
         public DateTime Start;
         public string Model, Host, Protocol, Preview, Error, Reason, Note;
-        public bool Demo, Finished, Canceled, Estimated, CountEstimated, NonStream;
+        public bool Demo, Finished, Canceled, Estimated, CountEstimated, NonStream, SpeedEstimated;
+        public int Batches, FirstChars, MaxChars;
+        public double? FirstEnd;
+        public int? FirstTokens;
+        public string SpeedBasis;
         public double Duration;
         public double? First, FirstAny, Last, Speed, Overall;
         public int? Input, Output, Thinking, Answer;
@@ -30,7 +34,8 @@ namespace TokenMeter
         public static string Fmt(double? n, string digits, bool approx) {
             return n.HasValue ? (approx ? "≈" : "") + n.Value.ToString(digits, CultureInfo.InvariantCulture) : "—";
         }
-        public string Rate { get { return Fmt(Speed, "0.0", Estimated); } }
+        public string Rate { get { return Fmt(Speed, "0.0", SpeedEstimated); } }
+        public bool ShowOverall { get {return Ok && !Speed.HasValue && Overall.HasValue;} }
         public string FullRate {get {return Fmt(Overall, "0.0", CountEstimated);}}
         public string Delay { get { return Fmt(First, "0", false); } }
         public string Elapsed { get { return (Duration / 1000).ToString("0.00", CultureInfo.InvariantCulture); } }
@@ -41,9 +46,67 @@ namespace TokenMeter
             if (!Finished) return "接收中";
             if (Demo) return "演示";
             if (NonStream) return "非流式";
-            if (!Speed.HasValue) return "样本少";
-            return Estimated ? "估算" : "完成";
+            if (!Speed.HasValue) return SpeedBasis;
+            return SpeedEstimated ? "估算" : "完成";
         }}
+    }
+
+    // Group nearby reads in fixed windows anchored at each batch's first text.
+    // This is independent of decimation of the on-screen graph. Keep Android in sync.
+    internal class TextBatches
+    {
+        const double WindowMs=10, MinSpanMs=100;
+        const int MinBatches=4;
+        int count, beforeChars, beforeWeight, firstChars, firstWeight, maxChars, maxWeight;
+        double anchor;
+        double? firstEnd;
+        int? firstTokens;
+        bool firstMayIncludeThinking;
+
+        public void Add(double ms, int chars, int weight, int oldChars, int oldWeight) {
+            if (count==0 || ms-anchor>=WindowMs) {
+                count++;
+                anchor=ms;
+                beforeChars=oldChars;
+                beforeWeight=oldWeight;
+            }
+            if (count==1) {
+                firstEnd=ms;
+                firstChars=chars;
+                firstWeight=weight;
+                firstTokens=null; // A previous frame's count may no longer cover the whole first batch.
+            }
+            maxChars=Math.Max(maxChars,chars-beforeChars);
+            maxWeight=Math.Max(maxWeight,weight-beforeWeight);
+        }
+
+        // Only a usage field on the frame that actually delivered the text is eligible.
+        public void Confirm(int? tokens, bool mayIncludeThinking) {
+            if (count==1 && tokens>0) {
+                firstTokens=tokens;
+                firstMayIncludeThinking=mayIncludeThinking;
+            }
+        }
+
+        public void Measure(Report r, int weight) {
+            r.Batches=count; r.FirstChars=firstChars; r.FirstEnd=firstEnd; r.MaxChars=maxChars;
+            if (r.Canceled || !string.IsNullOrEmpty(r.Error)) { r.SpeedBasis="未完成"; return; }
+            if (r.NonStream) { r.SpeedBasis="非流式"; return; }
+            double span=(r.Last-firstEnd) ?? 0;
+            if (!r.Estimated && firstTokens>0 && firstTokens<r.Answer &&
+                !(firstMayIncludeThinking && r.Thinking>0)) r.FirstTokens=firstTokens;
+            // The thresholds concern the evidence available on this client, not model speed.
+            bool concentrated = maxWeight*3L>=weight || r.FirstTokens*3L>=r.Answer;
+            if ((count>=MinBatches || r.Chars>=64) && concentrated) {r.SpeedBasis="集中返回"; return;}
+            if (count<MinBatches || !(r.Answer>1)) {r.SpeedBasis="样本少"; return;}
+            if (span<MinSpanMs) {r.SpeedBasis="时间短"; return;}
+            r.SpeedEstimated=!r.FirstTokens.HasValue;
+            r.SpeedBasis=r.SpeedEstimated ? "正文占比" : "用量差";
+            // Keep character weights fractional until display. Never subtract one token per read.
+            double remaining=r.FirstTokens.HasValue ? r.Answer.Value-r.FirstTokens.Value :
+                r.Estimated ? (weight-firstWeight)/4.0 : (double)r.Answer.Value*(weight-firstWeight)/weight;
+            r.Speed=remaining*1000.0/span;
+        }
     }
 
     // Packet time is captured on read, before UTF-8/JSON decoding or UI dispatch.
@@ -54,7 +117,10 @@ namespace TokenMeter
         readonly Report meta;
         readonly List<Mark> trace = new List<Mark>();
         readonly StringBuilder preview = new StringBuilder();
-        int chars, ascii, other, arrivals;
+        int chars, ascii, other;
+        readonly TextBatches batches=new TextBatches();
+        public int CharCount {get {return chars;}}
+        public void ConfirmCount(int? tokens, bool mayIncludeThinking=false) {batches.Confirm(tokens,mayIncludeThinking);}
         double? first, any, last;
         public bool NonStream, ReasoningSeen;
         public int? Input, Output, Thinking;
@@ -74,14 +140,15 @@ namespace TokenMeter
             if (reasoning) {ReasoningSeen = true; return;}
             if (!NonStream) {
                 if (!first.HasValue) first = ms;
-                if (last != ms) arrivals++;
                 last = ms;
             }
+            int oldChars=chars, oldWeight=ascii+4*other;
             foreach (char c in text) {
                 if (char.IsLowSurrogate(c)) continue;
                 if (c < 128) ascii++; else other++;
                 chars++;
             }
+            if (!NonStream && chars>oldChars) batches.Add(ms,chars,ascii+4*other,oldChars,oldWeight);
             if (preview.Length < 6000) {
                 int size = Math.Min(text.Length, 6000 - preview.Length);
                 if (size > 0 && char.IsHighSurrogate(text[size-1])) size--;
@@ -112,14 +179,15 @@ namespace TokenMeter
                 r.Answer = r.Estimated ? estimate : Output - (Thinking ?? 0);
                 bool valid = !canceled && string.IsNullOrEmpty(error);
                 if (valid && r.Duration > 0) r.Overall = r.Output * 1000.0 / r.Duration;
-                if (valid && arrivals >= 2 && last-first >= 1.0 && r.Answer > 1)
-                    r.Speed = (r.Answer - 1) * 1000.0 / (last-first);
+                batches.Measure(r,ascii+4*other);
+                string detail="共 "+r.Batches+" 批，首批 "+r.FirstChars+" 字符";
                 if (!valid) r.Note = canceled ? "已取消，部分输出不参与统计。" : error;
                 else if (!done && chars == 0) r.Note = ReasoningSeen ? "正在推理，等待正文…" : "等待首字…";
+                else if (!done) r.Note = r.Speed.HasValue ? "接收中，实时速度为估算值。" : "正在收集正文到达时间，"+detail+"。";
                 else if (NonStream) r.Note = "一次性返回全文，只计算端到端速度。";
-                else if (done && !r.Speed.HasValue) r.Note = "正文分批不足或间隔过短，无法测量生成速度。";
-                else if (r.Estimated) r.Note = done ? "正文 token 用量不完整，带 ≈ 的数值是估算。" : "接收中，实时速度为估算值。";
-                else r.Note = "";
+                else if (!r.Speed.HasValue) r.Note=(r.SpeedBasis=="集中返回" ? "正文集中返回" :
+                    r.SpeedBasis=="时间短" ? "接收间隔过短" : "正文样本不足")+"（"+detail+"），仅显示端到端速度。";
+                else r.Note=detail+"。"+(r.SpeedEstimated ? "生成速度按首批后的正文占比估算。" : "生成速度已扣除首批的 "+r.FirstTokens+" 个 token。");
                 return r;
             }
         }
@@ -136,7 +204,7 @@ namespace TokenMeter
             var delays = ok.Where(r=>r.First.HasValue).Select(r=>r.First.Value).OrderBy(x=>x).ToArray();
             var rates = ok.Where(r=>r.Speed.HasValue).ToArray();
             return new Summary {
-                Completed=reports.Length, Success=ok.Length, Valid=rates.Length, Estimated=rates.Any(r=>r.Estimated),
+                Completed=reports.Length, Success=ok.Length, Valid=rates.Length, Estimated=rates.Any(r=>r.SpeedEstimated),
                 TotalEstimated=ok.Any(r=>r.CountEstimated), Mean=rates.Select(r=>r.Speed).Average(),
                 P95=delays.Length==0 ? null : (double?)delays[(int)Math.Ceiling(delays.Length * 0.95)-1],
                 Throughput=elapsedMs<=0 || ok.Length==0 ? null : (double?)ok.Sum(r=>(double)(r.Output??0)) * 1000 / elapsedMs

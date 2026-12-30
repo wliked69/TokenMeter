@@ -48,6 +48,23 @@ namespace TokenMeter
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             var d=new Dashboard();
             Render(d,1144,767,"start");
+            var burst=BurstExample();
+            d.Get<TextBox>("Addr").Text="https://example.invalid/api/v1";
+            d.Get<ComboBox>("Model").Text=burst.Model;
+            d.Get<TextBox>("Limit").Text=burst.Limit.ToString();
+            d.Get<TextBlock>("StateText").Text="模拟回放";
+            d.AddHistory(burst);
+            d.Present(burst);
+            d.Get<Button>("Clear").IsEnabled=d.Get<Button>("Export").IsEnabled=true;
+            Assert(d.Get<TextBlock>("PrimaryLabel").Text=="端到端速度" && d.Get<TextBlock>("Speed").Text=="34.0" &&
+                d.Get<TextBlock>("Full").Text=="—" && d.Get<TextBlock>("Hint").Text.Contains("集中返回"),
+                "fallback shows the correct title, value and reason");
+            Render(d,1144,767,"burst");
+            Render(d,954,575,"burst-compact");
+            d.ResetHistory();
+            d.Get<TextBox>("Addr").Text=Config.Defaults[0];
+            d.Get<TextBox>("Limit").Text="512";
+            d.Get<ComboBox>("Model").Text="";
             var job=d.Begin(true);
             WaitFor(job);
             Assert(d.displayed.Demo && d.displayed.Speed>0 && d.displayed.Output==128,"offline demo goes through real UI and decoder");
@@ -74,8 +91,8 @@ namespace TokenMeter
             }
             using(var server=new LocalServer((stream,request)=>{
                 LocalServer.Headers(stream);
-                LocalServer.Write(stream,A);Thread.Sleep(190);
-                LocalServer.Write(stream,B+EndChat);
+                for(int i=0;i<6;i++){LocalServer.Write(stream,A);Thread.Sleep(55);}
+                LocalServer.Write(stream,A+EndChat);
             })) {
                 addr.Text=server.Url;
                 count.Text="5";parallel.Text="2";
@@ -85,7 +102,8 @@ namespace TokenMeter
                 Render(d,1144,767,"active");
                 WaitFor(batch);
                 Assert(server.Requests.Count==5 && server.Peak==2,"five requests from UI with concurrency two");
-                Assert(server.Requests.All(x=>x.Contains("\"model\":\"fast-local-1\"")) && d.displayed.Ok && d.displayed.Speed>0,"editable model ID reaches service");
+                Assert(server.Requests.All(x=>x.Contains("\"model\":\"fast-local-1\"")) && d.displayed.Ok && d.displayed.Speed>0 &&
+                    d.Get<TextBlock>("PrimaryLabel").Text=="生成速度","normal stream restores rate view and model ID reaches service");
                 Assert(d.Get<ListBox>("History").Items.Count==6 && d.Get<TextBlock>("Stats").Text.Contains("5/5") && d.Get<TextBlock>("ModelTip").Visibility==Visibility.Collapsed,"records and batch statistics");
                 Render(d,1144,767,"batch");
                 d.Get<ListBox>("History").SelectedIndex=5;

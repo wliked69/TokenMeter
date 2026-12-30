@@ -10,6 +10,7 @@ OUT.mkdir(exist_ok=True)
 ADB = Path(os.environ['USERPROFILE']) / 'AppData/Local/Android/Sdk/platform-tools/adb.exe'
 APK = HERE.parent / 'app/build/outputs/apk/release/TokenMeter-Android.apk'
 PKG = 'dev.tokenmeter.app'
+VERSION = '1.1.0'
 SERIAL = 'emulator-5564'
 
 def adb(*args, binary=False, timeout=60):

@@ -80,7 +80,7 @@ namespace TokenMeter
             request.CachePolicy=new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
             request.AutomaticDecompression=DecompressionMethods.GZip | DecompressionMethods.Deflate;
             request.Timeout=request.ReadWriteTimeout=(list ? Math.Min(c.Timeout,30) : c.Timeout)*1000;
-            request.UserAgent="TokenMeter/1.0";
+            request.UserAgent="TokenMeter/1.1.0";
             if (uri.IsLoopback) request.Proxy=null;
             if (c.Api==Api.Claude) request.Headers["anthropic-version"]="2023-06-01";
             if (!string.IsNullOrEmpty(c.Key)) {

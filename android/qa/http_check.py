@@ -52,7 +52,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             time.sleep(.22)
             for i in range(11):
                 if i: time.sleep(.05 if behavior!='slow' else .6)
-                part=json.dumps({"choices":[{"delta":{"content":"流式测试"+str(i)}}]},ensure_ascii=False)
+                # One initial token followed by ten groups of five, paced at 100 tokens/s.
+                content = "首" if i==0 else "流式测试字"
+                part=json.dumps({"choices":[{"delta":{"content":content}}],
+                                 "usage":{"completion_tokens":1+i*5}},ensure_ascii=False)
                 self.wfile.write(('data: '+part+'\n\n').encode('utf-8'))
                 self.wfile.flush()
             time.sleep(.1)
@@ -143,6 +146,7 @@ def read_saved():
     rows=list(csv.DictReader(io.StringIO(raw)))
     assert len(rows)==5
     assert all(r['输出_token']=='51' and r['输入_token']=='7' for r in rows)
+    assert all(int(r['正文批数']) >= 4 and r['生成速度依据']=='用量差' for r in rows)
     nums=[float(r['生成_tok_s']) for r in rows]
     print('CSV OK: 5 rows', nums, flush=True)
     assert all(65<x<135 for x in nums), nums

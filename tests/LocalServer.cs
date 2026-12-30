@@ -83,6 +83,7 @@ namespace TokenMeter
         }
         static void NetworkTests() {
             var c=TestConfig();
+            var pacing=new Stopwatch();
             using(var server=new LocalServer((stream,request)=>{
                 if (request.StartsWith("GET")) {
                     LocalServer.Headers(stream,"application/json");
@@ -92,13 +93,17 @@ namespace TokenMeter
                 LocalServer.Headers(stream);
                 LocalServer.Write(stream,": ping\n\ndata: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n");
                 Thread.Sleep(150);
-                byte[] b=Encoding.UTF8.GetBytes(A);
+                byte[] b=Encoding.UTF8.GetBytes(ChatFrame("甲乙",1));
                 int cut=Array.IndexOf(b,(byte)0xe7)+1;
                 stream.Write(b,0,cut);
                 Thread.Sleep(25);
+                pacing.Start();
                 stream.Write(b,cut,b.Length-cut);
-                Thread.Sleep(500);
-                LocalServer.Write(stream,B);
+                for(int i=0;i<10;i++) {
+                    Thread.Sleep(50);
+                    LocalServer.Write(stream,ChatFrame("丙丁戊己庚",6+i*5));
+                }
+                pacing.Stop();
                 Thread.Sleep(120);
                 LocalServer.Write(stream,EndChat);
             })) {
@@ -106,11 +111,26 @@ namespace TokenMeter
                 var models=Client.Models(c,CancellationToken.None);
                 Assert(string.Join("|",models)=="fast|other","model list fetched over loopback");
                 var r=Execute(c);
-                Console.WriteLine("LOOPBACK first="+r.Delay+"ms duration="+r.Elapsed+"s speed="+r.Rate+" tok/s  "+r.Error);
-                Assert(r.Ok && r.Preview=="甲乙丙丁戊" && r.First>=165 && r.First<1200 && r.Duration-r.Last>=95 && r.Speed>=83 && r.Speed<=110,"live packet timing and fragmented Unicode, expected 100 tok/s");
+                // A loaded host can oversleep. Compare against the server's measured cadence.
+                double sent=50/pacing.Elapsed.TotalSeconds;
+                Console.WriteLine("LOOPBACK first="+r.Delay+"ms duration="+r.Elapsed+"s speed="+r.Rate+" tok/s sender="+sent.ToString("0.0")+" tok/s  "+r.Error);
+                Assert(r.Ok && r.Preview=="甲乙"+string.Concat(Enumerable.Repeat("丙丁戊己庚",10)) && r.First>=165 && r.First<1200 &&
+                    r.Duration-r.Last>=95 && r.Speed.HasValue && Math.Abs(r.Speed.Value-sent)<sent*.1 && !r.SpeedEstimated,
+                    "11 batches and fragmented Unicode match measured sender cadence");
                 var request=server.Requests.Last();
                 Assert(request.StartsWith("POST /v1/chat/completions") && request.Contains("Authorization: Bearer "+c.Key) &&
                     request.Contains(c.Prompt) && request.Contains("\"include_usage\":true") && request.Contains("\"stream\":true"),"chat request body and authentication");
+            }
+            using(var server=new LocalServer((stream,request)=>{
+                LocalServer.Headers(stream);
+                LocalServer.Write(stream,ChatFrame(new string('甲',750)));
+                Thread.Sleep(170);
+                LocalServer.Write(stream,ChatFrame(new string('乙',961))+"data: {\"usage\":{\"completion_tokens\":1261}}\n\ndata: [DONE]\n\n");
+            })) {
+                c.Base=server.Url;
+                var r=Execute(c);
+                Assert(r.Ok && r.Output==1261 && r.Chars==1711 && r.ShowOverall && r.Speed==null && r.Batches<=2,
+                    "buffered HTTP stream is successful without a fabricated generation rate");
             }
             using(var server=new LocalServer((stream,request)=>{
                 LocalServer.Headers(stream,"application/json","401 Unauthorized");

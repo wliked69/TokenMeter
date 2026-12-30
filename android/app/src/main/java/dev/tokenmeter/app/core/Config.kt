@@ -126,7 +126,7 @@ class Spec(
 
     fun request(): Request {
         check(!demo)
-        val builder = Request.Builder().url(url).header("User-Agent", "TokenMeter-Android/1.0")
+        val builder = Request.Builder().url(url).header("User-Agent", "TokenMeter-Android/1.1.0")
             .header("Accept", if (list) "application/json" else "text/event-stream, application/json")
             .header("Cache-Control", "no-store")
         if (api == Api.Claude) builder.header("anthropic-version", "2023-06-01")

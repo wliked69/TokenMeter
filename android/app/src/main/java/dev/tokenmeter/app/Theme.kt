@@ -89,6 +89,7 @@ fun Pulse(modifier: Modifier, color: Color, thickness: Float) {
 @Composable
 fun Hero(r: Report?, status: String) {
     val pale = Color(0xFFC1EFE6)
+    val overall = r?.showOverall == true
     Box(Modifier.fillMaxWidth().padding(horizontal = 15.dp).clip(RoundedCornerShape(23.dp))
         .background(Brush.linearGradient(listOf(Color(0xFF075753), Color(0xFF008376), Color(0xFF008F7C))))) {
         Canvas(Modifier.matchParentSize()) {
@@ -98,7 +99,7 @@ fun Hero(r: Report?, status: String) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Bolt, null, Modifier.size(18.dp), tint = Color(0xFF9CF4DC))
-                Text("生成速度", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
+                Text(if (overall) "端到端速度" else "生成速度", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.weight(1f))
                 Row(Modifier.clip(CircleShape).background(Color.White.copy(alpha = .14f))
                     .padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +111,7 @@ fun Hero(r: Report?, status: String) {
             Box(Modifier.fillMaxWidth().heightIn(min = 51.dp), contentAlignment = Alignment.CenterEnd) {
                 Pulse(Modifier.fillMaxWidth(.30f).height(34.dp), Color(0x808CEBD9), 1.9f)
                 Row(Modifier.fillMaxWidth().padding(end = 92.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FitText(r?.rate ?: "—", Modifier.weight(1f, fill = false), 40, FontWeight.Bold, Color.White, 19)
+                    FitText((if (overall) r?.fullRate else r?.rate) ?: "—", Modifier.weight(1f, fill = false), 40, FontWeight.Bold, Color.White, 19)
                     Text("tok/s", Modifier.padding(start = 7.dp, top = 15.dp), color = pale, fontSize = 15.sp)
                 }
             }
@@ -119,7 +120,7 @@ fun Hero(r: Report?, status: String) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 listOf(
                     Triple("首字延迟", r?.delay ?: "—", "ms"),
-                    Triple("端到端速度", r?.fullRate ?: "—", "tok/s"),
+                    if (overall) Triple("生成速度", "—", "tok/s") else Triple("端到端速度", r?.fullRate ?: "—", "tok/s"),
                     Triple("总耗时", r?.seconds ?: "—", "s")
                 ).forEachIndexed { index, (label, value, unit) ->
                     if (index != 0) Box(Modifier.width(1.dp).height(26.dp).background(Color.White.copy(.2f)))

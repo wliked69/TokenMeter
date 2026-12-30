@@ -66,8 +66,12 @@ namespace TokenMeter
             var curve=new StreamGeometry();
             using(var g=curve.Open()) {
                 g.BeginFigure(new Point(left,bottom),true,true);
-                g.LineTo(new Point(dots[0].X,bottom),true,false);
-                g.PolyLineTo(dots,true,false);
+                double previousY=bottom;
+                foreach(var p in dots) {
+                    g.LineTo(new Point(p.X,previousY),true,false);
+                    g.LineTo(p,true,false);
+                    previousY=p.Y;
+                }
                 g.LineTo(new Point(left+Value.Duration*xScale,dots.Last().Y),true,false);
                 g.LineTo(new Point(left+Value.Duration*xScale,bottom),false,false);
                 g.LineTo(new Point(left,bottom),false,false);

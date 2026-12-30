@@ -114,6 +114,10 @@ fun OutputCard(row: Report?, preview: Boolean, change: (Boolean) -> Unit, demo: 
                 "首段（含推理）" to (row.firstAny.format(0) + " ms"),
                 "首段正文" to (row.delay + " ms"),
                 "最后正文" to (row.last.format(0) + " ms"),
+                "正文批数" to row.sample.batches.toString(),
+                "首批结束" to (row.sample.firstEnd.format(0) + " ms"),
+                "首批 / 最大批" to "${row.sample.firstChars} / ${row.sample.maxChars} 字符",
+                "生成速度依据" to row.sample.basis,
                 "结束原因" to row.reason.ifBlank { row.status }
             )
             fields.forEach { (label, value) ->
